@@ -99,6 +99,9 @@ body {
 .row .btn { flex: 1 1 140px; padding: 12px; font-size: 16px; }
 .levels { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; font-size: 14px; }
 .levels .btn { padding: 6px 12px; }
+.drills { display: flex; gap: 8px; }
+.drills .btn { flex: 1 1 0; padding: 10px 8px; font-size: 16px; line-height: 1.3; }
+.drills .btn small { display: block; font-size: 12px; font-weight: 500; color: var(--ink-dim); }
 #note { font-size: 13px; color: var(--accent); min-height: 1em; }
 
 #result .card { max-width: 640px; }
@@ -164,6 +167,11 @@ body.vr #joyBase, body.vr #joyKnob { display: none !important; }
 <div id="start" class="overlay">
   <div class="card">
     <h1>死角<span>トレーニング</span></h1>
+    <div class="drills" role="group" aria-label="ドリルをえらぶ">
+      <button class="btn sel" type="button" data-drill="cut">ワンサイドカット<small>守備・寄せ方</small></button>
+      <button class="btn" type="button" data-drill="through">スルーパスの受け<small>攻撃・ファーストタッチ</small></button>
+    </div>
+    <div id="introCut" style="display:grid;gap:10px">
     <p>あなたはディフェンス。前の相手にボールが渡ります。左右に相手の受け手が2人、後ろに味方が1人います。</p>
     <ul>
       <li>ボールが来る前に首を振って、どっちの受け手が<b>危ないか</b>（前に出ている方）を見つけよう</li>
@@ -171,6 +179,16 @@ body.vr #joyBase, body.vr #joyKnob { display: none !important; }
       <li>反対側の受け手は味方にまかせる。声で <span class="say">「左いけ！」</span> <span class="say">「右いけ！」</span></li>
       <li>寄せすぎて飛び込むと、かわされるよ</li>
     </ul>
+    </div>
+    <div id="introThrough" style="display:grid;gap:10px" hidden>
+    <p>あなたはフォワード。後ろ（中盤）の味方からスルーパスが来ます。背中側からは相手ディフェンダーが寄せてきます。</p>
+    <ul>
+      <li>パスが来る前に首を振って、後ろの相手が<b>どっち側から</b>来ているか見よう。パスが出た後にもう1回見るのがコツ</li>
+      <li>ボールが届く瞬間はボールを見る。後ろを見たままだとトラップミス</li>
+      <li>ファーストタッチはプレスの<b>逆</b>へ。届いた瞬間に左スティック（または行きたい方へ体を向ける）で方向を決める</li>
+      <li>相手が遠くてフリーなら、ゴールの方へ前を向こう</li>
+    </ul>
+    </div>
     <div class="levels">レベル
       <button class="btn sel" type="button" data-level="1">1</button>
       <button class="btn" type="button" data-level="2">2</button>
@@ -193,7 +211,7 @@ body.vr #joyBase, body.vr #joyKnob { display: none !important; }
     <div class="levels"><label for="vshift">画面の上下</label>
       <input type="range" id="vshift" min="-15" max="15" step="1"> <span id="vshiftVal"></span>
     </div>
-    <p>VRゴーグル：横向きにしてから押し、モーションとマイクを許可してゴーグルにはめる。メニューは声で <span class="say">「スタート」</span> <span class="say">「つぎ」</span> <span class="say">「メニュー」</span> <span class="say">「レベル2」</span>、ゴーグルのボタンでも決定できます。二重に見えるときは声で <span class="say">「ひろく」</span> <span class="say">「せまく」</span>（左右）<span class="say">「うえ」</span> <span class="say">「した」</span>（上下）で合わせます。iPhoneは「ホーム画面に追加」から開くと全画面になって合わせやすくなります。</p>
+    <p>VRゴーグル：横向きにしてから押し、モーションとマイクを許可してゴーグルにはめる。メニューは声で <span class="say">「スタート」</span> <span class="say">「つぎ」</span> <span class="say">「メニュー」</span> <span class="say">「レベル2」</span> <span class="say">「こうげき」</span> <span class="say">「しゅび」</span>（ドリル切りかえ）、ゴーグルのボタンでも決定できます。二重に見えるときは声で <span class="say">「ひろく」</span> <span class="say">「せまく」</span>（左右）<span class="say">「うえ」</span> <span class="say">「した」</span>（上下）で合わせます。iPhoneは「ホーム画面に追加」から開くと全画面になって合わせやすくなります。</p>
     <div id="note"></div>
   </div>
 </div>
@@ -299,7 +317,13 @@ body.vr #joyBase, body.vr #joyKnob { display: none !important; }
   const holder = makePlayer(0xe2474b, '相手（ボール）', '#ff8f8f');
   const recv = { L: makePlayer(0xe2474b, '相手', '#ff8f8f'), R: makePlayer(0xe2474b, '相手', '#ff8f8f') };
   const mate = makePlayer(0x3d8bff, '味方', '#9cc4ff');
-  const others = [holder, recv.L, recv.R, mate];
+  // drill 2 (through pass): a teammate passes from midfield, a defender presses you from behind
+  const passer = makePlayer(0x3d8bff, '味方（ボール）', '#9cc4ff');
+  const defender = makePlayer(0xe2474b, '相手DF', '#ff8f8f');
+  const ALL = [holder, recv.L, recv.R, mate, passer, defender];
+  const CAST = { cut: [holder, recv.L, recv.R, mate], through: [passer, defender] };
+  let drill = 'cut', others = CAST.cut;
+  const focusPos = () => drill === 'through' ? passer.pos : holder.pos; // what "正面" faces
   const ball = new THREE.Mesh(new THREE.SphereGeometry(0.11, 18, 14), new THREE.MeshLambertMaterial({ color: 0xffffff }));
   scene.add(ball);
 
@@ -345,11 +369,11 @@ body.vr #joyBase, body.vr #joyKnob { display: none !important; }
       camera.quaternion.setFromEuler(euler);
       camera.quaternion.multiply(q1);
       camera.quaternion.multiply(q0.setFromAxisAngle(zee, -sa));
-      if (needsRecenter) { yawOffset = -cameraYaw() + yawTo(holder.pos); needsRecenter = false; }
+      if (needsRecenter) { yawOffset = -cameraYaw() + yawTo(focusPos()); needsRecenter = false; }
       qYaw.setFromAxisAngle(yAxis, yawOffset);
       camera.quaternion.premultiply(qYaw);
     } else {
-      if (needsRecenter) { yawOffset = yawTo(holder.pos); dragPitch = -0.08; needsRecenter = false; }
+      if (needsRecenter) { yawOffset = yawTo(focusPos()); dragPitch = -0.08; needsRecenter = false; }
       camera.quaternion.setFromEuler(new THREE.Euler(dragPitch, yawOffset, 0, 'YXZ'));
     }
   }
@@ -400,7 +424,8 @@ body.vr #joyBase, body.vr #joyKnob { display: none !important; }
   const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
   let rec = null, voiceOn = false;
   function setMic(text, on) { $('micText').textContent = text; $('mic').classList.toggle('on', !!on); }
-  function showButtons() { $('calls').hidden = false; }
+  let callsWanted = false; // the 左いけ/右いけ buttons stand in for the voice, and only the cut drill needs them
+  function showButtons() { callsWanted = true; $('calls').hidden = drill !== 'cut'; }
   // Words the game listens for. Edit these lists to change what you say.
   const VOICE = {
     left:     ['左', 'ひだり', 'レフト'],
@@ -408,6 +433,8 @@ body.vr #joyBase, body.vr #joyKnob { display: none !important; }
     start:    ['スタート', 'すたーと', 'はじめ', '始め', '開始'],
     next:     ['次', 'つぎ', 'ネクスト', 'もう一回', 'もう1回', 'もういっかい', 'もう一本', 'もう1本'],
     menu:     ['メニュー', 'めにゅー', 'レベル変更', '戻る', 'もどる'],
+    drillCut:     ['しゅび', '守備', 'ディフェンス', 'ワンサイド'],   // menu only: switch drill
+    drillThrough: ['こうげき', '攻撃', 'オフェンス', 'スルーパス', 'フォワード'],
     level:    ['レベル', 'れべる'],           // followed by 1/2/3 (いち・に・さん / ワン・ツー・スリー also work)
     recenter: ['正面', 'しょうめん'],
     vrOff:    ['ゴーグル終了', 'ゴーグルおわり', 'VR終了', 'ブイアール終了'],
@@ -437,6 +464,8 @@ body.vr #joyBase, body.vr #joyKnob { display: none !important; }
     if (has(txt, 'vrOff')) { if (vr && once('vrOff')) exitVR(); return; }
     if (has(txt, 'recenter') && once('recenter')) needsRecenter = true;
     if (st === 'menu') {
+      if (has(txt, 'drillCut') && once('dc')) setDrill('cut');
+      else if (has(txt, 'drillThrough') && once('dt')) setDrill('through');
       const lv = parseLevel(txt); if (lv && once('lv' + lv)) setLevel(lv);
       if (vr) {
         if (has(txt, 'wider') && once('wider')) setFit({ ipd: vrCfg.ipd + 2 });
@@ -487,18 +516,26 @@ body.vr #joyBase, body.vr #joyKnob { display: none !important; }
     2: { decide: 2.5, hint: false, note: '印なし・相手の判断がふつう' },
     3: { decide: 1.8, hint: false, note: '印なし・相手の判断が速い' },
   };
+  const LEVELS_T = {
+    1: { ballSpeed: 10, press: 2.4, switchP: 0, freeP: 0, hint: true, wait: [2.2, 3.0], note: '相手に印が出る・パスはゆっくり' },
+    2: { ballSpeed: 12, press: 3.0, switchP: 0.4, freeP: 0.2, hint: false, wait: [1.6, 2.8], note: '印なし・相手が逆側に回りこむことがある' },
+    3: { ballSpeed: 14, press: 3.7, switchP: 0.5, freeP: 0.2, hint: false, wait: [1.2, 2.6], note: '印なし・パスも寄せも速い' },
+  };
+  const levels = () => drill === 'through' ? LEVELS_T : LEVELS;
   let level = 1;
   function setLevel(n) {
     level = n;
     document.querySelectorAll('[data-level]').forEach(x => x.classList.toggle('sel', +x.dataset.level === n));
-    $('levelNote').textContent = LEVELS[level].note;
+    $('levelNote').textContent = levels()[level].note;
   }
   document.querySelectorAll('[data-level]').forEach(b => b.addEventListener('click', () => setLevel(+b.dataset.level)));
-  const tally = { n: 0, ok: 0 };
+  const tallies = { cut: { n: 0, ok: 0 }, through: { n: 0, ok: 0 } };
+  const showTally = () => { const t = tallies[drill]; $('tally').textContent = `${t.n}本中 ${t.ok}本成功`; };
   let rep = null;
   const BALL_TRAVEL = 1.3; // s, ball travelling to the holder before he can decide
 
-  function newRep() {
+  function newRep() { if (drill === 'through') newRepT(); else newRepC(); }
+  function newRepC() {
     const side = Math.random() < 0.5 ? 'L' : 'R';
     const sx = { L: -1, R: 1 };
     rep = {
@@ -522,7 +559,7 @@ body.vr #joyBase, body.vr #joyKnob { display: none !important; }
     banner('', 0);
   }
   function makeCall(s, by) {
-    if (!rep || rep.phase === 'ended') return;
+    if (!rep || rep.phase === 'ended' || drill !== 'cut') return;
     if (rep.call === s) return;
     rep.call = s; rep.callT = rep.t; rep.callBy = by;
     banner(s === 'L' ? '味方→左！' : '味方→右！', 1.0);
@@ -543,7 +580,8 @@ body.vr #joyBase, body.vr #joyKnob { display: none !important; }
   const distToHolder = () => Math.hypot(me.pos.x - holder.pos.x, me.pos.z - holder.pos.z);
   const mySpeed = () => Math.hypot(me.vel.x, me.vel.z);
 
-  function updateDrill(dt) {
+  function updateDrill(dt) { if (drill === 'through') updateDrillT(dt); else updateDrillC(dt); }
+  function updateDrillC(dt) {
     rep.t += dt;
     // what is in your central view (±30°) counts as "checked"
     const gy = cameraYaw();
@@ -626,15 +664,15 @@ body.vr #joyBase, body.vr #joyKnob { display: none !important; }
     rep.rec.push(snapshot());
     rep.outcome = outcome; rep.phase = 'ended';
     const win = outcome === 'intercept' || outcome === 'mateCut' || outcome === 'stuck';
-    tally.n++; if (win) tally.ok++;
-    $('tally').textContent = `${tally.n}本中 ${tally.ok}本成功`;
+    tallies.cut.n++; if (win) tallies.cut.ok++; showTally();
     banner(win ? 'ナイス！' : '通された…', 1.0);
     setTimeout(showResult, 900);
   }
 
   // ---------- scoring ----------
   const sideJ = { L: '左', R: '右' };
-  function grade() {
+  function grade() { return drill === 'through' ? gradeT() : gradeC(); }
+  function gradeC() {
     const r = rep, other = r.side === 'L' ? 'R' : 'L';
     const items = [];
     // 1. course cut
@@ -669,11 +707,15 @@ body.vr #joyBase, body.vr #joyKnob { display: none !important; }
     stuck: ['出しどころを消した！', '両方のコースが消えて、相手は下げるしかなかった。'],
     passed: ['パスを通された', ''],
     beaten: ['かわされた', '勢いよく飛び込みすぎて、逆を取られた。'],
+    // drill 2 (the reason line comes from whyT)
+    turned: ['前を向けた！', ''], turnedFree: ['前を向けた！', ''], side: ['キープ（ギリギリ）', ''], back: ['キープ（戻した）', ''],
+    shield: ['キープ（背負った）', ''], lucky: ['たまたま成功？', ''], safeNoTurn: ['キープ（前を向けず）', ''], lost: ['取られた', ''], miss: ['トラップミス', ''],
   };
   function showResult() {
     const [title, why0] = OUT[rep.outcome];
     let why = why0;
-    if (rep.outcome === 'passed') why = `${sideJ[rep.passTo]}の受け手へのコースが空いていた。` + (rep.passTo === rep.side ? '危ない側を体で切れていなかった。' : '反対側を味方にまかせられていなかった。');
+    if (drill === 'through') why = whyT();
+    else if (rep.outcome === 'passed') why = `${sideJ[rep.passTo]}の受け手へのコースが空いていた。` + (rep.passTo === rep.side ? '危ない側を体で切れていなかった。' : '反対側を味方にまかせられていなかった。');
     $('resTitle').textContent = title; $('resWhy').textContent = why;
     $('items').innerHTML = '';
     for (const [m, name, text] of grade()) {
@@ -697,6 +739,261 @@ body.vr #joyBase, body.vr #joyKnob { display: none !important; }
     else if (st === 'result') nextRep();
   }
 
+  // ---------- drill 2: receive a through pass with a defender pressing from behind ----------
+  // You face the passer (toward -z); the goal you attack is behind you (+z), and so is the defender.
+  // Facing the passer, +x is your right.
+  const TOUCH_WIN = 0.45; // s after the ball reaches you in which your stick / body turn sets the first touch
+  const flat = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
+  function newRepT() {
+    const lv = LEVELS_T[level];
+    const free = Math.random() < lv.freeP, side = Math.random() < 0.5 ? 'L' : 'R';
+    const sw = !free && Math.random() < lv.switchP;
+    rep = {
+      kind: 'through', phase: 'build', t: 0, side, sw, free,
+      waitT: lv.wait[0] + Math.random() * (lv.wait[1] - lv.wait[0]),
+      kickT: null, switchT: null, arriveT: null, passT: 0,
+      inView: false, checks: [], lastSeen: null, ballSeen: false,
+      meAtTrap: null, defAtTrap: null, touchDir: null, touchBy: null, outcome: null, rec: [], recT: 0,
+    };
+    me.pos.set((Math.random() - 0.5) * 3, 0, 6); me.vel.set(0, 0, 0); me.wish = null;
+    passer.pos.set((Math.random() - 0.5) * 12, 0, -13); passer.headYaw = 0;
+    passer.facing = Math.atan2(me.pos.x - passer.pos.x, me.pos.z - passer.pos.z);
+    const sx = side === 'R' ? 1 : -1;
+    if (free) defender.pos.set(me.pos.x + sx * 3, 0, me.pos.z + 9.5);
+    else defender.pos.set(me.pos.x + sx * 2.4, 0, me.pos.z + 3.6);
+    defender.ring.visible = lv.hint;
+    ball.position.set(passer.pos.x + Math.sin(passer.facing) * 0.45, 0.11, passer.pos.z + Math.cos(passer.facing) * 0.45);
+    needsRecenter = true;
+    banner('', 0);
+  }
+  function updateDrillT(dt) {
+    const lv = LEVELS_T[level];
+    rep.t += dt;
+    // a "check" = the defender comes into your central view (±35°) before the ball reaches you
+    const gy = cameraYaw();
+    if (rep.arriveT === null) {
+      const v = Math.abs(wrap(yawTo(defender.pos) - gy)) < 35 * deg;
+      if (v && !rep.inView) rep.checks.push({ t: rep.t, afterKick: rep.kickT !== null });
+      if (v) rep.lastSeen = rep.t;
+      rep.inView = v;
+    }
+    const toMe = () => Math.atan2(me.pos.x - passer.pos.x, me.pos.z - passer.pos.z);
+    const atPasser = () => ball.position.set(passer.pos.x + Math.sin(passer.facing) * 0.45, 0.11, passer.pos.z + Math.cos(passer.facing) * 0.45);
+
+    // the passer: looks up, then the kicking leg swings back (a cue: the pass is coming) and he plays it
+    if (rep.phase === 'build') {
+      passer.facing = toMe(); passer.headYaw = 0.7 * Math.sin(rep.t * 2.6); passer.pos.z += 0.5 * dt; atPasser();
+      if (rep.t >= rep.waitT) { rep.phase = 'windup'; rep.passT = 0; }
+    } else if (rep.phase === 'windup') {
+      rep.passT += dt; passer.facing = toMe(); passer.headYaw = 0; atPasser();
+      passer.legs[1].rotation.x = -0.9 * Math.min(1, rep.passT / 0.35);
+      if (rep.passT >= 0.35) { rep.phase = 'pass'; rep.kickT = rep.t; passer.legs[1].rotation.x = 0.6; }
+    } else if (rep.phase === 'pass') {
+      // a pass to your feet: it follows you a little if you move to meet it
+      const b = ball.position, tx = me.pos.x - b.x, tz = me.pos.z - b.z, L = Math.hypot(tx, tz), step = lv.ballSpeed * dt;
+      if (L <= 0.55 + step) trapT(); else { b.x += tx / L * step; b.z += tz / L * step; }
+    } else if (rep.phase === 'touch') {
+      rep.passT += dt;
+      const ux = rep.ballIn.x, uz = rep.ballIn.z;
+      ball.position.set(me.pos.x + ux * 0.5, 0.11, me.pos.z + uz * 0.5);
+      if (me.wish) { rep.touchDir = { x: me.wish.x, z: me.wish.z }; rep.touchBy = 'stick'; }
+      if (rep.passT >= TOUCH_WIN) resolveTouch();
+    } else if (rep.phase === 'after') {
+      afterT(dt);
+    }
+    if (rep.phase !== 'windup') passer.legs[1].rotation.x *= 0.9;
+
+    // the defender: shadows you from goal side, then presses as the pass is played (L2+: may switch shoulders)
+    if (rep.phase !== 'after') {
+      if (rep.sw && rep.kickT !== null && rep.switchT === null && rep.t - rep.kickT > 0.35) rep.switchT = rep.t;
+      const sx = (rep.side === 'R' ? 1 : -1) * (rep.switchT !== null ? -1 : 1);
+      let tx, tz, sp;
+      if (rep.free) { tx = me.pos.x + sx * 2.5; tz = me.pos.z + 8; sp = 1.2; }
+      else if (rep.kickT === null) { tx = me.pos.x + sx * 2.4; tz = me.pos.z + 3.6; sp = 2.5; }
+      else { tx = me.pos.x + sx * 0.8; tz = me.pos.z + 0.8; sp = lv.press; }
+      const dx = tx - defender.pos.x, dz = tz - defender.pos.z, d = Math.hypot(dx, dz);
+      if (d > 0.02) { const k = Math.min(1, sp * dt / d); defender.pos.x += dx * k; defender.pos.z += dz * k; }
+      const md = flat(defender.pos, me.pos);
+      if (md < 0.9 && md > 0.001) { defender.pos.x = me.pos.x + (defender.pos.x - me.pos.x) / md * 0.9; defender.pos.z = me.pos.z + (defender.pos.z - me.pos.z) / md * 0.9; }
+      defender.facing = Math.atan2(ball.position.x - defender.pos.x, ball.position.z - defender.pos.z); defender.headYaw = 0;
+    }
+    rep.recT += dt;
+    if (rep.recT >= 0.1 && rep.phase !== 'ended') { rep.recT = 0; rep.rec.push(snapshotT()); }
+  }
+  function trapT() {
+    rep.arriveT = rep.t; rep.phase = 'touch'; rep.passT = 0;
+    const b = ball.position, L = flat(b, me.pos) || 1;
+    rep.ballIn = { x: (b.x - me.pos.x) / L, z: (b.z - me.pos.z) / L }; // where the ball came from (toward the passer)
+    rep.ballSeen = Math.abs(wrap(yawTo(b) - cameraYaw())) < 50 * deg;
+    rep.meAtTrap = me.pos.clone(); rep.defAtTrap = defender.pos.clone();
+    rep.dAtTrap = flat(defender.pos, me.pos);
+    rep.touchDir = me.wish ? { x: me.wish.x, z: me.wish.z } : null; rep.touchBy = me.wish ? 'stick' : null;
+  }
+  const angDeg = (a, b) => Math.acos(Math.max(-1, Math.min(1, (a.x * b.x + a.z * b.z) / ((Math.hypot(a.x, a.z) * Math.hypot(b.x, b.z)) || 1)))) / deg;
+  function resolveTouch() {
+    // no stick: the direction you turned your body (gaze) to counts, if you turned away from the ball
+    if (!rep.touchDir) {
+      const gy = cameraYaw();
+      if (Math.abs(wrap(gy - yawTo(passer.pos))) > 40 * deg) { rep.touchDir = { x: -Math.sin(gy), z: -Math.cos(gy) }; rep.touchBy = 'body'; }
+    }
+    const d = rep.touchDir, toDef = { x: rep.defAtTrap.x - rep.meAtTrap.x, z: rep.defAtTrap.z - rep.meAtTrap.z }, goal = { x: 0, z: 1 };
+    let o;
+    if (!rep.ballSeen) o = 'miss';
+    else if (rep.dAtTrap > 5) o = !d ? 'safeNoTurn' : angDeg(d, goal) <= 100 ? 'turnedFree' : 'safeNoTurn';
+    else if (!d) o = 'shield';
+    else {
+      const a = angDeg(d, toDef), g = angDeg(d, goal);
+      rep.touchAng = a;
+      o = a < 55 ? 'lost' : a < 80 ? 'side' : g > 140 ? 'back' : 'turned';
+    }
+    // turning without ever looking behind is a guess, not the skill we are training
+    if ((o === 'turned' || o === 'turnedFree') && rep.lastSeen === null) o = 'lucky';
+    rep.outcome = o; rep.phase = 'after'; rep.passT = 0;
+    rep.ballFrom = ball.position.clone();
+    const dir = o === 'miss' ? (() => { const r = Math.random() * Math.PI * 2; return { x: Math.cos(r), z: Math.sin(r) }; })() : d;
+    const len = o === 'miss' ? 2.2 : d ? 2.6 : 0;
+    const dl = dir ? Math.hypot(dir.x, dir.z) : 1;
+    rep.ballTo = dir ? new THREE.Vector3(rep.ballFrom.x + dir.x / dl * len, 0.11, rep.ballFrom.z + dir.z / dl * len) : rep.ballFrom.clone();
+    me.vel.set(0, 0, 0);
+    const good = o === 'turned' || o === 'turnedFree';
+    banner(good ? '前を向けた！' : o === 'lucky' ? '前を向けた…？' : o === 'lost' ? '取られた！' : o === 'miss' ? 'トラップミス！' : 'キープ', 1.0);
+  }
+  function afterT(dt) {
+    rep.passT += dt;
+    const o = rep.outcome, steal = o === 'lost' || o === 'miss';
+    const k = Math.min(1, rep.passT / 0.6), e = 1 - (1 - k) * (1 - k);
+    if (!(steal && rep.stolen)) ball.position.lerpVectors(rep.ballFrom, rep.ballTo, e);
+    // you follow your touch
+    const mx = ball.position.x - me.pos.x, mz = ball.position.z - me.pos.z, md = Math.hypot(mx, mz);
+    if (md > 0.5 && !rep.stolen) { const s = Math.min(md - 0.5, 4.2 * dt); me.pos.x += mx / md * s; me.pos.z += mz / md * s; }
+    me.vel.set(0, 0, 0);
+    // the defender goes for the ball; he only gets it if the touch went his way (or you lost it)
+    const sp = steal ? 5 : rep.passT < 0.5 ? 3 : 0.8;
+    const dx = ball.position.x - defender.pos.x, dz = ball.position.z - defender.pos.z, dd = Math.hypot(dx, dz);
+    if (dd > 0.35) { const s = Math.min(dd - 0.35, sp * dt); defender.pos.x += dx / dd * s; defender.pos.z += dz / dd * s; }
+    else if (steal) rep.stolen = true;
+    if (rep.stolen) { defender.pos.z += 3 * dt; ball.position.set(defender.pos.x, 0.11, defender.pos.z + 0.45); }
+    defender.facing = rep.stolen ? 0 : Math.atan2(dx, dz);
+    if (rep.passT > 1.3) finishT();
+  }
+  function finishT() {
+    rep.rec.push(snapshotT());
+    rep.phase = 'ended';
+    const win = rep.outcome === 'turned' || rep.outcome === 'turnedFree';
+    tallies.through.n++; if (win) tallies.through.ok++; showTally();
+    setTimeout(showResult, 700);
+  }
+  const whereDef = r => r.free ? '遠く（フリー）' : (x => x > 0.35 ? '右後ろ' : x < -0.35 ? '左後ろ' : '真後ろ')(r.defAtTrap.x - r.meAtTrap.x);
+  function whyT() {
+    const r = rep, w = whereDef(r);
+    return {
+      turned: `相手は${w}。逆へ置いて、プレスをはがした。`,
+      turnedFree: '相手が遠かったので、そのまま前を向けた。',
+      side: `相手は${w}。横に置いたので、相手の足が届く距離だった。`,
+      back: `相手は${w}。プレスは外せたけど、戻す方向に置いた。`,
+      shield: `相手は${w}。足元に止めて背負った。`,
+      safeNoTurn: '相手は遠くてフリーだった。前を向くチャンスだった。',
+      lost: `相手は${w}。相手のいる方へ置いてしまった。`,
+      miss: 'ボールが届く瞬間、ボールを見ていなかった。',
+      lucky: `前を向けたけど、後ろを見ないで決めていた。相手は${w}だった。`,
+    }[r.outcome];
+  }
+  function gradeT() {
+    const r = rep, items = [], w = whereDef(r);
+    // 1. head-check timing: the last look should be after the pass is played, ~1 s before the ball arrives
+    const pre = r.checks.filter(c => !c.afterKick).length, post = r.checks.filter(c => c.afterKick).length;
+    if (r.lastSeen === null) items.push(['b', '首振りのタイミング', `一度も後ろを見なかった。相手は${w}にいた。パスが出たら肩ごしにチラッと見よう`]);
+    else if (r.sw && r.lastSeen < r.switchT) items.push(['m', '首振りのタイミング', `見た後で、相手が逆側（${w}）に回りこんでいた。ボールが転がっている間にもう1回見よう`]);
+    else if (r.lastSeen < r.kickT) items.push(['m', '首振りのタイミング', 'パスが出る前しか見ていない。ボールが転がっている間（受ける1秒前くらい）にもう1回見よう']);
+    else {
+      const gap = r.arriveT - r.lastSeen;
+      if (gap <= 1.5) items.push(['g', '首振りのタイミング', `受ける${gap.toFixed(1)}秒前に確認できた（相手は${w}）`]);
+      else items.push(['m', '首振りのタイミング', 'パスが出てすぐに見た。もう少し引きつけて、受ける1秒前くらいに見るとベスト']);
+    }
+    // 2. how often
+    const n = pre + post;
+    if (n >= 2 && post >= 1) items.push(['g', '首振りの回数', `${n}回見られた（パスの前${pre}回・パスの後${post}回）`]);
+    else if (n >= 1) items.push(['m', '首振りの回数', `${n}回（パスの前${pre}回・パスの後${post}回）。パスの前と後で1回ずつ見られるとベスト`]);
+    else items.push(['b', '首振りの回数', '0回。後ろは見ないと分からない。パスの前と後で1回ずつ見よう']);
+    // 3. eyes back on the ball for the trap
+    items.push(r.ballSeen ? ['g', 'トラップの瞬間', 'ボールに目を戻してから受けられた']
+                          : ['b', 'トラップの瞬間', '後ろを見たままボールが来た。見たらすぐボールに目を戻そう']);
+    // 4. first touch
+    const by = r.touchBy === 'stick' ? '（スティック）' : r.touchBy === 'body' ? '（体の向き）' : '';
+    const away = !r.free && w !== '真後ろ' ? (w === '右後ろ' ? '左' : '右') : '左右どちらか';
+    const ft = {
+      turned: ['g', `プレスの逆へ置いて前を向けた${by}`],
+      turnedFree: ['g', `フリーだと分かって、すぐ前を向けた${by}`],
+      side: ['m', `横に置いた。もっと相手から離して、${away}の前の方へ置こう`],
+      back: ['m', `戻す方向に置いた。安全だけど、${away}へ置けば前を向けた`],
+      shield: ['m', `止めて背負った。悪くないけど、${away}へ置けば前を向けた`],
+      safeNoTurn: ['m', 'フリーだったのに前を向かなかった。後ろを見て誰もいなければ、ゴールの方へ置こう'],
+      lost: ['b', `相手のいる方へ置いてしまった。相手が${w}なら${away}へ`],
+      miss: ['b', 'ボールを見ていなくてトラップミス。方向を決める前にまず止めよう'],
+      lucky: ['m', `方向はよかったけど、見ないで決めたのはギャンブル${by}。見てから決めよう`],
+    }[r.outcome];
+    items.push([ft[0], 'ファーストタッチ', ft[1]]);
+    return items;
+  }
+  function snapshotT() {
+    return { me: [me.pos.x, me.pos.z], yaw: cameraYaw(), p: [passer.pos.x, passer.pos.z], d: [defender.pos.x, defender.pos.z],
+      b: [ball.position.x, ball.position.z], chk: rep.inView && rep.arriveT === null };
+  }
+  // top view for drill 2: your view cone turns green while you are looking at the defender
+  function drawTopT(g, W, H, f, trail, lastFrame) {
+    const win = { x0: -12, x1: 12, z0: -15, z1: 12 };
+    const s = Math.min(W / (win.x1 - win.x0), H / (win.z1 - win.z0));
+    const ox = (W - (win.x1 - win.x0) * s) / 2, oz = (H - (win.z1 - win.z0) * s) / 2;
+    const X = x => ox + (x - win.x0) * s, Y = z => oz + (z - win.z0) * s;
+    g.clearRect(0, 0, W, H);
+    g.strokeStyle = 'rgba(255,255,255,.3)'; g.lineWidth = 2;
+    g.strokeRect(X(-20.15), Y(26 - 16.5), 40.3 * s, 16.5 * s);
+    g.fillStyle = 'rgba(255,255,255,.55)'; g.font = `500 ${Math.round(s * 0.9)}px sans-serif`; g.textAlign = 'center';
+    g.fillText('↓ ゴール', X(0), Math.min(H - 6, Y(11.5)));
+    if (!f) return;
+    const half = 30 * deg, fwd = a => [X(f.me[0] - Math.sin(a) * 8), Y(f.me[1] - Math.cos(a) * 8)];
+    g.fillStyle = f.chk ? 'rgba(94,224,138,.45)' : 'rgba(255,210,63,.28)'; g.beginPath(); g.moveTo(X(f.me[0]), Y(f.me[1]));
+    const [ax, ay] = fwd(f.yaw - half), [bx, by] = fwd(f.yaw + half);
+    g.lineTo(ax, ay); g.lineTo(bx, by); g.closePath(); g.fill();
+    // ball path
+    g.strokeStyle = 'rgba(255,255,255,.5)'; g.setLineDash([5, 5]); g.beginPath();
+    trail.forEach((t, i) => i ? g.lineTo(X(t.b[0]), Y(t.b[1])) : g.moveTo(X(t.b[0]), Y(t.b[1]))); g.stroke(); g.setLineDash([]);
+    g.strokeStyle = 'rgba(255,143,143,.7)'; g.lineWidth = 2; g.beginPath();
+    trail.forEach((t, i) => i ? g.lineTo(X(t.d[0]), Y(t.d[1])) : g.moveTo(X(t.d[0]), Y(t.d[1]))); g.stroke();
+    g.strokeStyle = 'rgba(255,210,63,.7)'; g.beginPath();
+    trail.forEach((t, i) => i ? g.lineTo(X(t.me[0]), Y(t.me[1])) : g.moveTo(X(t.me[0]), Y(t.me[1]))); g.stroke();
+    const r = Math.max(5, s * 0.45);
+    const dot = (p, c, rr) => { g.fillStyle = c; g.beginPath(); g.arc(X(p[0]), Y(p[1]), rr, 0, Math.PI * 2); g.fill(); };
+    dot(f.p, '#3d8bff', r); dot(f.d, '#e2474b', r); dot(f.b, '#ffffff', r * 0.55); dot(f.me, '#ffd23f', r * 1.1);
+    // the first touch, once it has been played
+    if (rep.touchDir && rep.meAtTrap && (lastFrame || rep.rec.indexOf(f) * 0.1 >= rep.arriveT)) {
+      const d = rep.touchDir, L = Math.hypot(d.x, d.z) || 1, x0 = X(rep.meAtTrap.x), y0 = Y(rep.meAtTrap.z);
+      const x1 = X(rep.meAtTrap.x + d.x / L * 3), y1 = Y(rep.meAtTrap.z + d.z / L * 3), a = Math.atan2(y1 - y0, x1 - x0);
+      const good = rep.outcome === 'turned' || rep.outcome === 'turnedFree';
+      g.strokeStyle = g.fillStyle = good ? '#5ee08a' : rep.outcome === 'lost' ? '#ff7a6e' : '#ffd23f'; g.lineWidth = 4;
+      g.beginPath(); g.moveTo(x0, y0); g.lineTo(x1, y1); g.stroke();
+      g.beginPath(); g.moveTo(x1, y1); g.lineTo(x1 - 12 * Math.cos(a - 0.5), y1 - 12 * Math.sin(a - 0.5)); g.lineTo(x1 - 12 * Math.cos(a + 0.5), y1 - 12 * Math.sin(a + 0.5)); g.closePath(); g.fill();
+    }
+  }
+
+  // ---------- drill picker ----------
+  const TASK = {
+    cut: '<b>ワンサイドカット</b>　首を振って、危ない受け手へのパスコースを切りながら寄せよう',
+    through: '<b>スルーパスの受け</b>　パスが来る前に後ろを見て、プレスの逆へファーストタッチ',
+  };
+  function setDrill(d) {
+    drill = d; others = CAST[d];
+    document.querySelectorAll('[data-drill]').forEach(x => x.classList.toggle('sel', x.dataset.drill === d));
+    $('introCut').hidden = d !== 'cut'; $('introThrough').hidden = d !== 'through';
+    $('task').innerHTML = TASK[d];
+    ALL.forEach(p => { p.g.visible = CAST[d].includes(p); });
+    $('calls').hidden = !(callsWanted && d === 'cut');
+    setLevel(level); showTally();
+    newRep(); rep.phase = 'ended'; // idle scene behind the menu
+    if (d === 'cut') ball.position.set(0, 0.11, -5.55);
+  }
+  document.querySelectorAll('[data-drill]').forEach(b => b.addEventListener('click', () => setDrill(b.dataset.drill)));
+
   // ---------- replay (top view) ----------
   const rc = $('replay'), rg = rc.getContext('2d');
   let replayRAF = 0;
@@ -706,12 +1003,17 @@ body.vr #joyBase, body.vr #joyKnob { display: none !important; }
       acc += now - last; last = now;
       while (acc > 100) { acc -= 100; i++; if (i >= frames.length + 12) i = 0; }
       const k = Math.min(i, frames.length - 1);
-      drawTop(rg, rc.width, rc.height, frames[k], { x0: -14, x1: 14, z0: -10, z1: 14 }, frames.slice(0, k + 1));
+      drawFrame(rg, rc.width, rc.height, k);
       replayRAF = requestAnimationFrame(loop);
     };
     replayRAF = requestAnimationFrame(loop);
   }
   function stopReplay() { cancelAnimationFrame(replayRAF); }
+  function drawFrame(g, W, H, k) {
+    const frames = rep.rec, f = frames[k], trail = frames.slice(0, k + 1);
+    if (rep.kind === 'through') drawTopT(g, W, H, f, trail, k === frames.length - 1);
+    else drawTop(g, W, H, f, { x0: -14, x1: 14, z0: -10, z1: 14 }, trail);
+  }
 
   // shared top-down renderer (minimap + replay)
   function drawTop(g, W, H, f, win, trail) {
@@ -742,7 +1044,8 @@ body.vr #joyBase, body.vr #joyKnob { display: none !important; }
     dot(f.h, '#e2474b', r); dot(f.L, '#e2474b', r); dot(f.R, '#e2474b', r);
     dot(f.m, '#3d8bff', r); dot(f.b, '#ffffff', r * 0.55); dot(f.me, '#ffd23f', r * 1.1);
   }
-  function snapshot() {
+  function snapshot() { return drill === 'through' ? snapshotT() : snapshotC(); }
+  function snapshotC() {
     return { me: [me.pos.x, me.pos.z], yaw: cameraYaw(), h: [holder.pos.x, holder.pos.z], hy: holder.facing + holder.headYaw,
       L: [recv.L.pos.x, recv.L.pos.z], R: [recv.R.pos.x, recv.R.pos.z], m: [mate.pos.x, mate.pos.z], b: [ball.position.x, ball.position.z] };
   }
@@ -751,9 +1054,9 @@ body.vr #joyBase, body.vr #joyKnob { display: none !important; }
   const note = $('note');
   function begin(m) {
     mode = m; $('start').hidden = true;
-    $('hint').textContent = m === 'gyro'
+    $('hint').textContent = (m === 'gyro'
       ? '体ごと回って見回す ・ 左でスティック移動 ・ 右ドラッグで向きの微調整'
-      : '左でスティック移動 ・ 右をドラッグで見回す';
+      : '左でスティック移動 ・ 右をドラッグで見回す') + (drill === 'through' ? ' ・ 届いた瞬間のスティックの向きがファーストタッチ' : '');
     try { navigator.wakeLock && navigator.wakeLock.request('screen').catch(() => {}); } catch (_) {}
     if (!rec) startVoice();
     newRep();
@@ -810,7 +1113,8 @@ body.vr #joyBase, body.vr #joyKnob { display: none !important; }
     walking = w > 0;
     const L = Math.hypot(ix, iy); if (L > 1) { ix /= L; iy /= L; }
     const fx = -Math.sin(yaw), fz = -Math.cos(yaw), rx = Math.cos(yaw), rz = -Math.sin(yaw);
-    const sp = rep.phase === 'ended' ? 0 : MAX_SPEED;
+    me.wish = L > 0.4 ? { x: (fx * -iy + rx * ix) / L, z: (fz * -iy + rz * ix) / L } : null;
+    const sp = rep.phase === 'ended' || rep.phase === 'after' ? 0 : MAX_SPEED;
     const tx = (fx * -iy + rx * ix) * sp, tz = (fz * -iy + rz * ix) * sp;
     const a = Math.min(1, dt * 3.5); // acceleration: you can't stop instantly
     me.vel.x += (tx - me.vel.x) * a; me.vel.z += (tz - me.vel.z) * a;
@@ -948,7 +1252,7 @@ body.vr #joyBase, body.vr #joyKnob { display: none !important; }
     const st = screenState(), portrait = innerHeight > innerWidth;
     const bannerOn = !$('banner').hidden, heardOn = !$('heard').hidden;
     const meter = st === 'play' && vrCfg.step ? Math.min(10, Math.round(stepE / STEP_ON * 5)) : -1;
-    const key = [st, portrait, level, vrCfg.ipd, vrCfg.vshift, vrCfg.step, meter, motionSeen, $('micText').textContent, bannerOn && $('banner').textContent,
+    const key = [st, portrait, drill, level, vrCfg.ipd, vrCfg.vshift, vrCfg.step, meter, motionSeen, $('micText').textContent, bannerOn && $('banner').textContent,
       heardOn && $('heard').textContent, st === 'result' && Math.floor((now - resultAt) / 100)].join('|');
     if (key === hudKey) return;
     hudKey = key;
@@ -957,11 +1261,12 @@ body.vr #joyBase, body.vr #joyKnob { display: none !important; }
     if (portrait) { panelBg(112, 220, 800, 200); txt('横向きにしてね', 512, 320, 64, Y, 'center'); }
     else if (st === 'menu') {
       panelBg(40, 30, 944, 580);
-      txt('死角トレーニング', 512, 100, 64, W, 'center');
-      txt(`レベル ${level}`, 90, 190, 46, Y); wrapTxt(LEVELS[level].note, 300, 190, 640, 32, D, 1);
+      txt(drill === 'through' ? 'スルーパスの受け' : 'ワンサイドカット', 512, 95, 60, W, 'center');
+      txt(`レベル ${level}`, 90, 180, 46, Y); wrapTxt(levels()[level].note, 300, 180, 640, 32, D, 1);
       const rows = [['「スタート」', 'はじめる（ボタンでもOK）'], ['「レベル1」〜「レベル3」', 'レベルをかえる'],
+        [drill === 'through' ? '「しゅび」' : '「こうげき」', drill === 'through' ? 'ワンサイドカットへ' : 'スルーパスの受けへ'],
         ['「正面」', '向きをもどす'], ['「ゴーグル終了」', 'ふつうの画面へ']];
-      rows.forEach(([say, what], i) => { txt(say, 90, 270 + i * 66, 38, Y); wrapTxt(what, 90 + Math.min(560, hg.measureText(say).width + 30), 270 + i * 66, 560, 32, W, 1); });
+      rows.forEach(([say, what], i) => { txt(say, 90, 250 + i * 56, 36, Y); wrapTxt(what, 90 + Math.min(560, hg.measureText(say).width + 30), 250 + i * 56, 560, 30, W, 1); });
       wrapTxt(`二重に見えたら「ひろく」「せまく」「うえ」「した」　いま ${vrCfg.ipd}mm / ${vrCfg.vshift}mm`, 90, 538, 860, 28, Y, 1);
       wrapTxt(`足ぶみ：${!vrCfg.step ? 'オフ' : motionSeen ? 'オン' : '動きセンサーが届いていません'}　声：${$('micText').textContent}`, 90, 580, 860, 28, D, 1);
     } else if (st === 'result') {
@@ -969,7 +1274,7 @@ body.vr #joyBase, body.vr #joyKnob { display: none !important; }
       txt($('resTitle').textContent, 512, 70, 50, W, 'center');
       const frames = rep.rec, k = Math.min(Math.floor((now - resultAt) / 100) % (frames.length + 12), frames.length - 1);
       hg.save(); hg.translate(44, 110); hg.fillStyle = '#0b2216'; hg.fillRect(0, 0, 420, 400);
-      drawTop(hg, 420, 400, frames[k], { x0: -14, x1: 14, z0: -10, z1: 14 }, frames.slice(0, k + 1)); hg.restore();
+      drawFrame(hg, 420, 400, k); hg.restore();
       const cols = { g: '#5ee08a', m: '#ffd23f', b: '#ff7a6e' };
       let y = 130;
       for (const [m, name, text] of grade()) {
@@ -1014,13 +1319,12 @@ body.vr #joyBase, body.vr #joyKnob { display: none !important; }
   }
   addEventListener('resize', resize); resize();
   setFit({});
-  newRep(); rep.phase = 'ended'; // idle scene behind the start card
-  ball.position.set(0, 0.11, -5.55);
+  setDrill('cut'); // idle scene behind the start card
   let last = performance.now();
   function frame(now) {
     const dt = Math.min(0.05, (now - last) / 1000); last = now;
     if (rep.phase !== 'ended') updateDrill(dt);
-    others.forEach(p => { p.g.position.copy(p.pos); p.g.rotation.y = p.facing; p.head.rotation.y = p.headYaw; });
+    ALL.forEach(p => { p.g.position.copy(p.pos); p.g.rotation.y = p.facing; p.head.rotation.y = p.headYaw; });
     applyLook();
     updateMe(dt);
     if (bannerT > 0) { bannerT -= dt; if (bannerT <= 0) $('banner').hidden = true; }
@@ -1030,6 +1334,6 @@ body.vr #joyBase, body.vr #joyKnob { display: none !important; }
   requestAnimationFrame(frame);
 
   // hook for automated checks
-  window.__drill = { me, rep: () => rep, makeCall, setYaw: y => { yawOffset = y; }, keys, onVoice, enterVR, exitVR, primary, isVR: () => vr, onMotion, vrCfg };
+  window.__drill = { me, rep: () => rep, makeCall, setDrill, setLevel, passer, defender, ball, cameraYaw, setYaw: y => { yawOffset = y; }, keys, onVoice, enterVR, exitVR, primary, isVR: () => vr, onMotion, vrCfg };
 })();
 </script>
