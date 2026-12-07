@@ -115,7 +115,7 @@ body.drib .hint { display: none; }
 .levels { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; font-size: 14px; }
 .levels .btn { padding: 6px 12px; }
 .drills { display: flex; flex-wrap: wrap; gap: 8px; }
-.drills .btn { flex: 1 1 130px; padding: 10px 8px; font-size: 16px; line-height: 1.3; }
+.drills .btn { flex: 1 1 calc(50% - 4px); padding: 10px 8px; font-size: 16px; line-height: 1.3; }
 .drills .btn small { display: block; font-size: 12px; font-weight: 500; color: var(--ink-dim); }
 #note { font-size: 13px; color: var(--accent); min-height: 1em; }
 
@@ -155,6 +155,18 @@ body.drib .hint { display: none; }
 /* VR goggles: the canvas is split into two eyes, so the flat HUD and menus are drawn inside the 3D scene instead */
 body.vr .hud-top, body.vr .hint, body.vr #calls, body.vr #banner, body.vr .overlay,
 body.vr #joyBase, body.vr #joyKnob, body.vr #dribbleUI, body.vr #dist { display: none !important; }
+/* shooting drill: big shoot button under the right thumb, and the stride/ball gauge */
+#shootBtn {
+  position: fixed; right: calc(env(safe-area-inset-right, 0px) + 18px); bottom: calc(env(safe-area-inset-bottom, 0px) + 18px);
+  width: 128px; height: 128px; border-radius: 50%; font-size: 21px; padding: 0; white-space: nowrap; touch-action: none;
+}
+#shootBtn.done { opacity: .45; }
+#gauge {
+  position: fixed; left: 50%; transform: translateX(-50%); bottom: calc(env(safe-area-inset-bottom, 0px) + 44px);
+  width: 300px; height: 96px; pointer-events: none;
+}
+@media (max-height: 500px), (max-width: 500px) { #shootBtn { width: 96px; height: 96px; font-size: 16px; padding: 0; } #gauge { width: 240px; height: 77px; } }
+body.vr #shootBtn, body.vr #gauge { display: none !important; }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
 </style>
 
@@ -184,6 +196,8 @@ body.vr #joyBase, body.vr #joyKnob, body.vr #dribbleUI, body.vr #dist { display:
   <button class="btn go" id="goL" type="button">◀ 左へ</button>
   <button class="btn go" id="goR" type="button">右へ ▶</button>
 </div>
+<button class="btn primary" id="shootBtn" type="button" hidden>シュート！</button>
+<canvas id="gauge" width="600" height="192" hidden></canvas>
 <div id="joyBase" hidden></div>
 <div id="joyKnob" hidden></div>
 
@@ -194,6 +208,7 @@ body.vr #joyBase, body.vr #joyKnob, body.vr #dribbleUI, body.vr #dist { display:
       <button class="btn sel" type="button" data-drill="cut">ワンサイドカット<small>守備・寄せ方</small></button>
       <button class="btn" type="button" data-drill="through">スルーパスの受け<small>攻撃・ファーストタッチ</small></button>
       <button class="btn" type="button" data-drill="dribble">1対1の仕掛け<small>攻撃・ドリブルの間合い</small></button>
+      <button class="btn" type="button" data-drill="shoot">侵入シュート<small>攻撃・打つタイミング</small></button>
     </div>
     <div id="introCut" style="display:grid;gap:10px">
     <p>あなたはディフェンス。前の相手にボールが渡ります。左右に相手の受け手が2人、後ろに味方が1人います。</p>
@@ -222,6 +237,15 @@ body.vr #joyBase, body.vr #joyKnob, body.vr #dribbleUI, body.vr #dist { display:
       <li>相手が半身なら空いている方へ。カバーがいたら逆へ。顔を上げて相手と周りを見よう</li>
     </ul>
     <p>結果画面に、わざごとの「始める距離」が出ます。ゴーグルでは行きたい方（相手の左か右）を見てボタン。キーボードは ← → と 1〜9。</p>
+    </div>
+    <div id="introShoot" style="display:grid;gap:10px" hidden>
+    <p>あなたはドリブルでペナルティエリアに入っていきます（前に進むのは自動）。エリアに入ったら、すぐシュート！</p>
+    <ul>
+      <li>やることは<b>「シュート！」を押すタイミング</b>だけ。押してから実際に打つまでに、反応・歩幅合わせ・ボールに追いつく時間がかかる</li>
+      <li>歩き・ゆっくり・全力、細かいタッチ・大きいタッチで、どれだけ<b>先に決める</b>必要があるかがぜんぜん違う</li>
+      <li>遅いと横からDFが間に合ってブロック。早すぎるとエリアの外から打つことに</li>
+      <li>結果に「線の何m手前で決めればよかったか」が出るよ。足音とタッチの音も聞いてみよう</li>
+    </ul>
     </div>
     <div class="levels">レベル
       <button class="btn sel" type="button" data-level="1">1</button>
@@ -354,10 +378,14 @@ body.vr #joyBase, body.vr #joyKnob, body.vr #dribbleUI, body.vr #dist { display:
   // drill 2 (through pass): a teammate passes from midfield, a defender presses you from behind
   const passer = makePlayer(0x3d8bff, '味方（ボール）', '#9cc4ff');
   const defender = makePlayer(0xe2474b, '相手DF', '#ff8f8f');
-  const ALL = [holder, recv.L, recv.R, mate, passer, defender];
-  const CAST = { cut: [holder, recv.L, recv.R, mate], through: [passer, defender] };
+  // drill 3 (shoot): a defender recovering from the side, and a keeper
+  const shootDef = makePlayer(0xe2474b, '相手DF', '#ff8f8f');
+  const keeper = makePlayer(0xf0b52a, 'GK', '#ffd23f');
+  const ALL = [holder, recv.L, recv.R, mate, passer, defender, shootDef, keeper];
+  const CAST = { cut: [holder, recv.L, recv.R, mate], through: [passer, defender], shoot: [shootDef, keeper] };
   let drill = 'cut', others = CAST.cut;
-  const focusPos = () => drill === 'through' ? passer.pos : drill === 'dribble' ? dfD.pos : holder.pos; // what "正面" faces
+  const GOAL_POS = new THREE.Vector3(0, 0, 26);
+  const focusPos = () => drill === 'through' ? passer.pos : drill === 'dribble' ? dfD.pos : drill === 'shoot' ? GOAL_POS : holder.pos; // what "正面" faces
   const ball = new THREE.Mesh(new THREE.SphereGeometry(0.11, 18, 14), new THREE.MeshLambertMaterial({ color: 0xffffff }));
   scene.add(ball);
 
@@ -407,7 +435,7 @@ body.vr #joyBase, body.vr #joyKnob, body.vr #dribbleUI, body.vr #dist { display:
       qYaw.setFromAxisAngle(yAxis, yawOffset);
       camera.quaternion.premultiply(qYaw);
     } else {
-      if (needsRecenter) { yawOffset = yawTo(focusPos()); dragPitch = -0.08; needsRecenter = false; }
+      if (needsRecenter) { yawOffset = yawTo(focusPos()); dragPitch = drill === 'shoot' ? -0.35 : -0.08; needsRecenter = false; }
       camera.quaternion.setFromEuler(new THREE.Euler(dragPitch, yawOffset, 0, 'YXZ'));
     }
   }
@@ -449,6 +477,7 @@ body.vr #joyBase, body.vr #joyKnob, body.vr #dribbleUI, body.vr #dist { display:
   addEventListener('keydown', e => {
     keys[e.code] = true;
     if (e.code === 'KeyQ') makeCall('L', 'キー'); if (e.code === 'KeyE') makeCall('R', 'キー');
+    if (!vr && !e.repeat && (e.code === 'Space' || e.code === 'Enter') && drill === 'shoot' && screenState() === 'play') { e.preventDefault(); shootPress('キー'); }
   });
   addEventListener('keyup', e => { keys[e.code] = false; });
   $('recenter').addEventListener('click', () => { needsRecenter = true; });
@@ -470,6 +499,7 @@ body.vr #joyBase, body.vr #joyKnob, body.vr #dribbleUI, body.vr #dist { display:
     drillCut:     ['しゅび', '守備', 'ディフェンス', 'ワンサイド'],   // menu only: switch drill
     drillThrough: ['こうげき', '攻撃', 'オフェンス', 'スルーパス', 'フォワード'],
     drillDribble: ['しかけ', '仕掛け', 'ドリブル', '1対1', 'いちたいいち', '1on1'],
+    drillShoot:   ['シュート', 'しゅーと', '侵入'],
     level:    ['レベル', 'れべる'],           // followed by 1/2/3 (いち・に・さん / ワン・ツー・スリー also work)
     recenter: ['正面', 'しょうめん'],
     vrOff:    ['ゴーグル終了', 'ゴーグルおわり', 'VR終了', 'ブイアール終了'],
@@ -503,6 +533,7 @@ body.vr #joyBase, body.vr #joyKnob, body.vr #dribbleUI, body.vr #dist { display:
       else if (has(txt, 'drillThrough') && once('dt')) setDrill('through');
       else if (has(txt, 'drillDribble') && once('dd')) setDrill('dribble');
       if (drill === 'dribble') { const mi = MOVES_D.findIndex(M => txt.includes(M.name)); if (mi >= 0 && once('mv' + mi)) setMoveD(mi); }
+      else if (has(txt, 'drillShoot') && once('ds')) setDrill('shoot');
       const lv = parseLevel(txt); if (lv && once('lv' + lv)) setLevel(lv);
       if (vr) {
         if (has(txt, 'wider') && once('wider')) setFit({ ipd: vrCfg.ipd + 2 });
@@ -558,7 +589,7 @@ body.vr #joyBase, body.vr #joyKnob, body.vr #dribbleUI, body.vr #dist { display:
     2: { ballSpeed: 12, press: 3.0, switchP: 0.4, freeP: 0.2, hint: false, wait: [1.6, 2.8], note: '印なし・相手が逆側に回りこむことがある' },
     3: { ballSpeed: 14, press: 3.7, switchP: 0.5, freeP: 0.2, hint: false, wait: [1.2, 2.6], note: '印なし・パスも寄せも速い' },
   };
-  const levels = () => drill === 'through' ? LEVELS_T : drill === 'dribble' ? LEVELS_D : LEVELS;
+  const levels = () => drill === 'through' ? LEVELS_T : drill === 'dribble' ? LEVELS_D : drill === 'shoot' ? LEVELS_S : LEVELS;
   let level = 1;
   function setLevel(n) {
     level = n;
@@ -566,12 +597,12 @@ body.vr #joyBase, body.vr #joyKnob, body.vr #dribbleUI, body.vr #dist { display:
     $('levelNote').textContent = levels()[level].note;
   }
   document.querySelectorAll('[data-level]').forEach(b => b.addEventListener('click', () => setLevel(+b.dataset.level)));
-  const tallies = { cut: { n: 0, ok: 0 }, through: { n: 0, ok: 0 }, dribble: { n: 0, ok: 0 } };
+  const tallies = { cut: { n: 0, ok: 0 }, through: { n: 0, ok: 0 }, dribble: { n: 0, ok: 0 }, shoot: { n: 0, ok: 0 } };
   const showTally = () => { const t = tallies[drill]; $('tally').textContent = `${t.n}本中 ${t.ok}本成功`; };
   let rep = null;
   const BALL_TRAVEL = 1.3; // s, ball travelling to the holder before he can decide
 
-  function newRep() { if (drill === 'through') newRepT(); else if (drill === 'dribble') newRepD(); else newRepC(); }
+  function newRep() { if (drill === 'through') newRepT(); else if (drill === 'dribble') newRepD(); else if (drill === 'shoot') newRepS(); else newRepC(); }
   function newRepC() {
     const side = Math.random() < 0.5 ? 'L' : 'R';
     const sx = { L: -1, R: 1 };
@@ -618,7 +649,7 @@ body.vr #joyBase, body.vr #joyKnob, body.vr #dribbleUI, body.vr #dist { display:
   const distToHolder = () => Math.hypot(me.pos.x - holder.pos.x, me.pos.z - holder.pos.z);
   const mySpeed = () => Math.hypot(me.vel.x, me.vel.z);
 
-  function updateDrill(dt) { if (drill === 'through') updateDrillT(dt); else if (drill === 'dribble') updateDrillD(dt); else updateDrillC(dt); }
+  function updateDrill(dt) { if (drill === 'through') updateDrillT(dt); else if (drill === 'dribble') updateDrillD(dt); else if (drill === 'shoot') updateDrillS(dt); else updateDrillC(dt); }
   function updateDrillC(dt) {
     rep.t += dt;
     // what is in your central view (±30°) counts as "checked"
@@ -709,7 +740,7 @@ body.vr #joyBase, body.vr #joyKnob, body.vr #dribbleUI, body.vr #dist { display:
 
   // ---------- scoring ----------
   const sideJ = { L: '左', R: '右' };
-  function grade() { return drill === 'through' ? gradeT() : drill === 'dribble' ? gradeD() : gradeC(); }
+  function grade() { return drill === 'through' ? gradeT() : drill === 'dribble' ? gradeD() : drill === 'shoot' ? gradeS() : gradeC(); }
   function gradeC() {
     const r = rep, other = r.side === 'L' ? 'R' : 'L';
     const items = [];
@@ -751,12 +782,15 @@ body.vr #joyBase, body.vr #joyKnob, body.vr #dribbleUI, body.vr #dist { display:
     // drill 3 (the reason line comes from whyD)
     dBeat: ['ぬいた！', ''], dCollide: ['ガチャン！取られた', ''], dNoMove: ['仕掛けられず取られた', ''], dEarly: ['読まれた', ''],
     dNoFit: ['止められた', ''], dBlocked: ['塞がれていた', ''], lucky: ['たまたま成功？', ''], safeNoTurn: ['キープ（前を向けず）', ''], lost: ['取られた', ''], miss: ['トラップミス', ''],
+    // drill 4 (the reason line comes from whyS)
+    goal: ['ゴール！', ''], early: ['早すぎ（エリアの外から）', ''], blocked: ['ブロックされた', ''], none: ['打てなかった', ''],
   };
   function showResult() {
     const [title, why0] = OUT[rep.outcome];
     let why = why0;
     if (drill === 'through') why = whyT();
     else if (drill === 'dribble') why = whyD();
+    else if (drill === 'shoot') why = whyS();
     else if (rep.outcome === 'passed') why = `${sideJ[rep.passTo]}の受け手へのコースが空いていた。` + (rep.passTo === rep.side ? '危ない側を体で切れていなかった。' : '反対側を味方にまかせられていなかった。');
     $('resTitle').textContent = title; $('resWhy').textContent = why;
     $('items').innerHTML = '';
@@ -780,6 +814,7 @@ body.vr #joyBase, body.vr #joyKnob, body.vr #dribbleUI, body.vr #dist { display:
     if (st === 'menu') begin(mode === 'touch' && !vr ? 'touch' : 'gyro');
     else if (st === 'result') nextRep();
     else if (drill === 'dribble') goGazeD();
+    else if (drill === 'shoot') shootPress(vr ? 'ゴーグル' : 'ボタン');
   }
 
   // ---------- drill 2: receive a through pass with a defender pressing from behind ----------
@@ -1269,7 +1304,7 @@ body.vr #joyBase, body.vr #joyKnob, body.vr #dribbleUI, body.vr #dist { display:
   function drawTopD(g, W, H, f, trail) {
     g.clearRect(0, 0, W, H);
     const fs = Math.max(12, Math.round(H * 0.042));
-    const h1 = Math.round(H * 0.3), first = rep.rec[0];
+    const h1 = Math.round(H * 0.3), first = rep.rec[0] || snapshotD(); // a rep can end before the first frame is recorded
     const z0 = first.me[1] - 1, z1 = z0 + 24, s = W / (z1 - z0), cx = first.me[0];
     const X = z => (z - z0) * s, Y = x => h1 / 2 + (x - cx) * s; // +x is your left, drawn up
     g.strokeStyle = 'rgba(255,255,255,.25)'; g.strokeRect(0.5, 0.5, W - 1, h1 - 1);
@@ -1338,17 +1373,311 @@ body.vr #joyBase, body.vr #joyKnob, body.vr #dribbleUI, body.vr #dist { display:
     if (!vr && e.code === 'ArrowRight') goD('R', 'キー');
   });
 
+  // ---------- drill 4: dribble into the penalty area and shoot ----------
+  // You dribble toward the goal (+z) automatically; the only input is the moment you decide to shoot. From that
+  // moment it still takes a reaction, a few steps to fit your stride, a kick with the right foot, and the ball has
+  // to be near that foot — so when running fast or touching the ball far ahead, the decision has to come
+  // surprisingly early. Everything is worked out from the press time, so the result can say exactly how early
+  // the press needed to be.
+  const BOX_Z = 26 - 16.5, IN_Z = BOX_Z + 0.3; // the ball must be at least 30 cm inside the line when kicked
+  const REACT = 0.3;   // s from deciding to the body acting on it
+  const REACH = 0.8;   // m: the ball is close enough to strike without a set-up touch
+  const SET_GAP = 0.45; // m: where a set-up touch leaves the ball at the kick
+  // a 10-year-old's paces: v m/s, f steps/s, a touch every E steps, A m = how far the touch pushes the ball,
+  // K = steps needed to fit the stride before the kick (longer at speed)
+  const SITS = {
+    walk:   { name: '歩きながら', v: 1.4, f: 1.9, E: 4, A: 0.45, K: 1 },
+    close:  { name: 'ゆっくり走る・細かいタッチ', v: 2.8, f: 2.6, E: 2, A: 0.7, K: 2 },
+    jog:    { name: 'ゆっくり走る・ふつうのタッチ', v: 3.0, f: 2.6, E: 3, A: 1.1, K: 2 },
+    run:    { name: '走りながら・少し大きいタッチ', v: 4.3, f: 3.0, E: 4, A: 1.6, K: 2 },
+    sprint: { name: '全力ドリブル・大きいタッチ', v: 5.6, f: 3.4, E: 5, A: 2.6, K: 3 },
+  };
+  // margin = how far past the first possible spot inside the box the defender arrives (m)
+  const LEVELS_S = {
+    1: { pool: ['walk', 'close', 'jog'], margin: 2.4, band: true, gauge: true, note: '押すゾーンが地面に出る・歩き〜ゆっくり' },
+    2: { pool: ['walk', 'close', 'jog', 'run', 'run'], margin: 1.4, band: false, gauge: true, note: 'ゾーンなし・走りながらも出る' },
+    3: { pool: ['jog', 'run', 'sprint', 'sprint'], margin: 0.6, band: false, gauge: false, note: 'ゾーンも足元ゲージもなし・全力ドリブルも' },
+  };
+  const band = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicMaterial({ color: 0xffd23f, transparent: true, opacity: 0.35, depthWrite: false }));
+  band.rotation.x = -Math.PI / 2; band.position.y = 0.015; band.visible = false; scene.add(band);
+  const bandLabel = label('ここで「シュート」', '#ffd23f'); bandLabel.visible = false; scene.add(bandLabel);
+
+  const pzAt = (r, t) => r.z0 + r.s.v * Math.max(0, t);
+  const isTouchStep = (r, n) => ((n - r.ph) % r.s.E + r.s.E) % r.s.E === 0;
+  function lastTouchT(r, t) { const st = 1 / r.s.f; return (r.ph + r.s.E * Math.floor((t / st - r.ph) / r.s.E)) * st; }
+  // how far the ball is ahead of your feet while dribbling normally: 35 cm at each touch, out and back in between
+  function gapAt(r, t) { const P = r.s.E / r.s.f; return 0.35 + r.s.A * Math.sin(Math.PI * Math.min(1, Math.max(0, t - lastTouchT(r, t)) / P)); }
+  // press at tp → when and where the kick happens. Kicks are on right-foot steps (even step numbers).
+  function kickPlan(r, tp) {
+    const st = 1 / r.s.f, ready = tp + REACT, tMin = ready + r.s.K * st;
+    const n0 = Math.ceil(ready / st - 1e-9);
+    const touchT = (n0 + ((r.ph - n0) % r.s.E + r.s.E) % r.s.E) * st; // the first touch you can still turn into a set-up touch
+    const nMin = Math.ceil(tMin / st - 1e-9), nFoot = nMin + (nMin % 2); // first right-foot step after fitting the stride
+    for (let n = nFoot; ; n += 2) {
+      const t = n * st, g = gapAt(r, t);
+      if (t > touchT + 1e-6 || g <= REACH || Math.abs(t - touchT) < 1e-6) {
+        const setup = t > touchT + 1e-6 ? touchT : null;
+        return { tp, tk: t, setup, kz: pzAt(r, t) + (setup !== null ? SET_GAP : g), extra: nMin % 2 === 1,
+          ballWait: t - nFoot * st, gapAtPress: gapAt(r, tp), K: r.s.K };
+      }
+    }
+  }
+  function newRepS() {
+    const lv = LEVELS_S[level], key = lv.pool[Math.floor(Math.random() * lv.pool.length)], s = SITS[key];
+    const x = (Math.random() - 0.5) * 10;
+    const r = { kind: 'shoot', key, s, x, phase: 'run', t: -1.2, ph: Math.floor(Math.random() * s.E),
+      z0: BOX_Z - Math.max(6, s.v * (4.2 + Math.random() * 0.6)), side: Math.random() < 0.5 ? -1 : 1,
+      press: null, plan: null, outcome: null, rec: [], recT: 0, lastStep: -1, shotT: 0 };
+    // try every press moment: which kicks are possible, and which presses give a kick inside the box in time
+    const all = [];
+    for (let tp = 0.5; ; tp += 0.01) { const p = kickPlan(r, tp); all.push(p); if (p.kz > BOX_Z + 10) break; }
+    r.zFirst = Math.min(...all.map(p => p.kz).filter(z => z >= IN_Z));
+    r.zEnd = r.zFirst + lv.margin;
+    const ok = all.filter(p => p.kz >= IN_Z && p.kz <= r.zEnd);
+    r.okLo = ok[0].tp; r.okHi = ok[ok.length - 1].tp;
+    r.tBlock = (r.zEnd - r.z0) / s.v; // when you reach the spot the defender gets to
+    rep = r;
+    me.pos.set(x, 0, r.z0); me.vel.set(0, 0, 0); me.wish = null;
+    r.defFrom = new THREE.Vector3(x + r.side * 8, 0, r.zEnd + 2.5); r.defTo = new THREE.Vector3(x + r.side * 0.7, 0, r.zEnd + 0.7);
+    shootDef.pos.copy(r.defFrom); shootDef.ring.visible = false; shootDef.headYaw = 0;
+    keeper.pos.set(x * 0.2, 0, 25.2); keeper.facing = Math.PI; keeper.headYaw = 0;
+    ball.position.set(x, 0.11, r.z0 + 0.35);
+    // level 1: the stretch where pressing works is painted on the ground (where YOU are when you press)
+    const zLo = pzAt(r, r.okLo), zHi = pzAt(r, r.okHi) + 0.15;
+    band.scale.set(5, zHi - zLo, 1); band.position.set(x, 0.015, (zLo + zHi) / 2);
+    bandLabel.position.set(x, 0.5, zHi + 0.3);
+    band.visible = bandLabel.visible = lv.band;
+    needsRecenter = true;
+    banner(s.name, 1.6);
+  }
+  function shootPress(by) {
+    const r = rep;
+    if (!r || r.kind !== 'shoot' || r.phase !== 'run' || r.plan || r.t < 0) return;
+    r.press = r.t; r.pressZ = pzAt(r, r.t); r.pressBy = by; r.plan = kickPlan(r, r.t);
+    blip(660, 0.08, 0.12);
+    banner('打つ！', 0.5);
+  }
+  function shootBob() { const r = rep; return r.phase === 'run' && r.t > 0 ? 0.035 * Math.abs(Math.sin(Math.PI * r.t * r.s.f)) : 0; }
+  // sound: soft footsteps, a "tok" on each touch, a thump for the kick — the rhythm is part of the timing
+  let actx = null;
+  function startAudio() { try { if (!actx) actx = new (window.AudioContext || window.webkitAudioContext)(); actx.resume && actx.resume(); } catch (_) {} }
+  function blip(freq, dur, vol) {
+    if (!actx) return;
+    try {
+      const o = actx.createOscillator(), g = actx.createGain(), t0 = actx.currentTime;
+      o.type = 'triangle'; o.frequency.setValueAtTime(freq, t0); o.frequency.exponentialRampToValueAtTime(freq * 0.6, t0 + dur);
+      g.gain.setValueAtTime(vol, t0); g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
+      o.connect(g); g.connect(actx.destination); o.start(t0); o.stop(t0 + dur + 0.02);
+    } catch (_) {}
+  }
+  function updateDrillS(dt) {
+    const r = rep, s = r.s, st = 1 / s.f, p = r.plan;
+    r.t += dt; const t = r.t;
+    if (r.phase === 'run') {
+      me.pos.set(r.x, 0, pzAt(r, t));
+      if (t >= 0) {
+        const n = Math.floor(t / st);
+        if (n > r.lastStep) {
+          r.lastStep = n;
+          const lastTouch = p ? (p.setup !== null ? p.setup : p.tk - 1e-3) : Infinity;
+          if (isTouchStep(r, n) && n * st <= lastTouch + 1e-6 && (!p || n * st < p.tk - 1e-6)) blip(330, 0.09, 0.18); else blip(90, 0.06, 0.08);
+        }
+      }
+      // the ball: normal dribble rhythm, or after the set-up touch it rolls to where you will strike it
+      let bz;
+      if (p && p.setup !== null && t >= p.setup) {
+        const z1 = pzAt(r, p.setup) + 0.35, k = Math.min(1, (t - p.setup) / (p.tk - p.setup));
+        bz = z1 + (p.kz - z1) * k;
+      } else bz = t < 0 ? r.z0 + 0.35 : pzAt(r, t) + gapAt(r, t);
+      ball.position.set(r.x, 0.11, bz);
+      // the defender recovers from the side and gets to the shooting lane just as you reach zEnd
+      const k = Math.max(0, Math.min(1, t / r.tBlock));
+      shootDef.pos.lerpVectors(r.defFrom, r.defTo, k);
+      shootDef.facing = Math.atan2(ball.position.x - shootDef.pos.x, ball.position.z - shootDef.pos.z);
+      keeper.pos.x += (r.x * 0.35 - keeper.pos.x) * Math.min(1, dt * 2); keeper.facing = Math.PI;
+      if (p && t >= p.tk) kickS();
+      else if (!p && bz > r.zEnd + 0.6) { r.outcome = 'none'; r.phase = 'shot'; r.shotT = 0; r.ballFrom = ball.position.clone(); banner('取られた！', 1.0); }
+    } else if (r.phase === 'shot') {
+      r.shotT += dt; const T = r.shotT;
+      if (flat(me.pos, shootDef.pos) > 1.2) me.pos.z += s.v * Math.max(0, 1 - T * 3) * dt; // you slow down after the shot (and don't run into the defender)
+      if (r.outcome === 'none') {
+        // the defender steps in and takes the ball away to the side
+        const dx = ball.position.x - shootDef.pos.x, dz = ball.position.z - shootDef.pos.z, dd = Math.hypot(dx, dz);
+        if (!r.stolen) { if (dd > 0.4) { const m = Math.min(dd - 0.4, 5 * dt); shootDef.pos.x += dx / dd * m; shootDef.pos.z += dz / dd * m; } else r.stolen = true; }
+        else { shootDef.pos.x += r.side * 3 * dt; shootDef.pos.z -= 1 * dt; ball.position.set(shootDef.pos.x + r.side * 0.45, 0.11, shootDef.pos.z); }
+        shootDef.facing = r.stolen ? Math.atan2(r.side, -0.3) : Math.atan2(dx, dz);
+      } else {
+        const dur = r.outcome === 'blocked' ? 0.22 : r.outcome === 'goal' ? 0.75 : 0.95, k = Math.min(1, T / dur);
+        if (r.outcome === 'blocked' && k >= 1) {
+          // deflected back off the defender
+          const k2 = Math.min(1, (T - dur) / 0.6), e = 1 - (1 - k2) * (1 - k2);
+          ball.position.set(r.ballTo.x + r.side * 2.5 * e, 0.11 + 0.6 * Math.sin(Math.PI * k2) * (1 - k2), r.ballTo.z - 3 * e);
+        } else {
+          ball.position.lerpVectors(r.ballFrom, r.ballTo, k);
+          ball.position.y += Math.sin(Math.PI * k) * (r.outcome === 'blocked' ? 0.2 : 0.8);
+        }
+        if (r.outcome === 'early') { keeper.pos.x += (r.ballTo.x - keeper.pos.x) * Math.min(1, dt * 5); }
+        else if (r.outcome === 'goal' && T > 0.35) keeper.pos.x += (r.ballTo.x * 0.4 - keeper.pos.x) * Math.min(1, dt * 4); // a step too late
+      }
+      if (T > 1.7) finishS();
+    }
+    r.recT += dt;
+    if (r.recT >= 0.1 && r.phase !== 'ended' && t >= 0) { r.recT = 0; r.rec.push(snapshotS()); }
+  }
+  function kickS() {
+    const r = rep, kz = r.plan.kz;
+    r.kickZ = kz; r.kickX = r.x;
+    r.outcome = kz < IN_Z ? 'early' : kz > r.zEnd ? 'blocked' : 'goal';
+    r.phase = 'shot'; r.shotT = 0; r.ballFrom = ball.position.clone();
+    const cx = (r.x > 0 ? -1 : 1) * 2.7; // far post
+    r.ballTo = r.outcome === 'goal' ? new THREE.Vector3(cx, 0.9, 26.4)
+      : r.outcome === 'early' ? new THREE.Vector3(cx * 0.45, 1.0, 25.1)
+      : new THREE.Vector3(shootDef.pos.x, 0.11, shootDef.pos.z - 0.35);
+    blip(150, 0.18, 0.35); band.visible = bandLabel.visible = false;
+    banner(r.outcome === 'goal' ? 'ゴール！' : r.outcome === 'early' ? 'キャッチされた…' : 'ブロック！', 1.1);
+  }
+  function finishS() {
+    const r = rep;
+    r.rec.push(snapshotS()); r.phase = 'ended';
+    tallies.shoot.n++; if (r.outcome === 'goal') tallies.shoot.ok++; showTally();
+    setTimeout(showResult, 600);
+  }
+  // where you were relative to the box line: positive = metres before it
+  const beforeLine = (r, tp) => BOX_Z - pzAt(r, tp);
+  const fmtLine = d => d >= 0 ? `線の${d.toFixed(1)}m手前` : `線を${(-d).toFixed(1)}m越えた所`;
+  function whyS() {
+    const r = rep, nm = r.s.name;
+    if (r.outcome === 'goal') return `${nm}：エリアに入ってすぐ打てた。`;
+    if (r.outcome === 'early') return `${nm}：エリアの外（${fmtLine(BOX_Z - r.kickZ)}）から打ったので、キーパーに取られた。`;
+    if (r.outcome === 'blocked') return `${nm}：打てたのはエリアに${(r.kickZ - BOX_Z).toFixed(1)}m入った所。横からのDFが間に合った。`;
+    return `${nm}：シュートを押さないまま、DFに寄せられた。`;
+  }
+  function gradeS() {
+    const r = rep, s = r.s, items = [];
+    const okNear = beforeLine(r, r.okHi), okFar = beforeLine(r, r.okLo);
+    const okTxt = `OKは${fmtLine(okFar)}〜${fmtLine(okNear)}`;
+    // 1. when you decided
+    if (r.press === null) items.push(['b', '決めるタイミング', `押さなかった。${okTxt}で押せば打てた`]);
+    else {
+      const d = beforeLine(r, r.press);
+      if (r.press < r.okLo) { const dt = r.okLo - r.press; items.push(['m', '決めるタイミング', `${fmtLine(d)}で押した。${okTxt}。あと${dt.toFixed(1)}秒（${(dt * s.v).toFixed(1)}m）待ってよかった`]); }
+      else if (r.press > r.okHi) { const dt = r.press - r.okHi; items.push(['b', '決めるタイミング', `${fmtLine(d)}で押した。${okTxt}。あと${dt.toFixed(1)}秒（${(dt * s.v).toFixed(1)}m）早く決めよう`]); }
+      else items.push(['g', '決めるタイミング', `${fmtLine(d)}で押した。${okTxt}。ばっちり`]);
+    }
+    // 2. why it takes that long: reaction + fitting the stride + catching the ball
+    const p = r.plan || kickPlan(r, r.okHi);
+    const total = p.tk - p.tp, parts = [`反応${REACT.toFixed(1)}秒`, `歩幅合わせ${p.K}歩`];
+    if (p.extra) parts.push('右足に合わせてもう1歩');
+    if (p.ballWait > 0.05) parts.push(`ボールに追いつく${p.ballWait.toFixed(1)}秒`);
+    const lead = `押してから打つまで${total.toFixed(1)}秒（${parts.join('＋')}）。その間に${(total * s.v).toFixed(1)}m進む`;
+    items.push([!r.plan ? 'm' : p.ballWait > 0.05 || p.extra ? 'm' : 'g', '押してから打つまで', r.plan ? lead : 'OKの一番遅いタイミングだと：' + lead]);
+    // 3. the ball when you decided
+    if (r.plan) {
+      const g = p.gapAtPress;
+      items.push([p.ballWait > 0.05 ? 'm' : 'g', 'ボールとの距離',
+        p.ballWait > 0.05 ? `押した時、ボールは足から${g.toFixed(1)}m先。大きく出したボールに追いつくまで打てなかった。タッチの前に決めて、次のタッチで打ちやすい所に置こう`
+        : p.setup !== null ? `押した時、ボールは足から${g.toFixed(1)}m先。次のタッチで打ちやすい所に置けた`
+        : `押した時、ボールは足から${g.toFixed(1)}m先。そのまま打てる距離だった`]);
+    }
+    // 4. the shot itself
+    const res = { goal: ['g', `エリアに${(r.kickZ - BOX_Z).toFixed(1)}m入った所で打てた`],
+      early: ['m', `エリアの外（${fmtLine(BOX_Z - (r.kickZ || 0))}）から打った。一歩がまんしよう`],
+      blocked: ['b', `打てたのはエリアに${((r.kickZ || 0) - BOX_Z).toFixed(1)}m入った所。DFが間に合う前に打とう`],
+      none: ['b', 'シュートまで行けなかった'] }[r.outcome];
+    items.push([res[0], 'シュート', res[1]]);
+    return items;
+  }
+  function snapshotS() {
+    return { me: [me.pos.x, me.pos.z], yaw: cameraYaw(), b: [ball.position.x, ball.position.z], d: [shootDef.pos.x, shootDef.pos.z], k: [keeper.pos.x, keeper.pos.z],
+      t: rep.t };
+  }
+  // top view for drill 4 (goal at the top): green = where pressing works, yellow ✕ = where you pressed, ★ = the kick
+  function drawTopS(g, W, H, f, trail) {
+    const r = rep, win = { x0: r.x - 11, x1: r.x + 11, z0: r.z0 - 1.5, z1: 27.5 };
+    const s = Math.min(W / (win.x1 - win.x0), H / (win.z1 - win.z0));
+    const ox = (W - (win.x1 - win.x0) * s) / 2, oz = (H - (win.z1 - win.z0) * s) / 2;
+    const X = x => ox + (x - win.x0) * s, Y = z => oz + (win.z1 - z) * s;
+    g.fillStyle = '#0b2216'; g.fillRect(0, 0, W, H); // opaque: the goggle panel draws this over the scene
+    g.strokeStyle = 'rgba(255,255,255,.45)'; g.lineWidth = 2;
+    g.strokeRect(X(-20.15), Y(26), 40.3 * s, 16.5 * s); g.strokeRect(X(-9.15), Y(26), 18.3 * s, 5.5 * s);
+    g.strokeStyle = '#fff'; g.lineWidth = 4; g.beginPath(); g.moveTo(X(-3.66), Y(26)); g.lineTo(X(3.66), Y(26)); g.stroke();
+    // the press zone (green) and the shooting window inside the box (light)
+    const zLo = pzAt(r, r.okLo), zHi = pzAt(r, r.okHi) + 0.15;
+    g.fillStyle = 'rgba(94,224,138,.35)'; g.fillRect(X(r.x - 2.2), Y(zHi), 4.4 * s, (zHi - zLo) * s);
+    g.fillStyle = 'rgba(255,255,255,.14)'; g.fillRect(X(r.x - 2.2), Y(r.zEnd), 4.4 * s, (r.zEnd - IN_Z) * s);
+    g.fillStyle = 'rgba(255,255,255,.7)'; g.font = `500 ${Math.max(11, Math.round(s * 0.9))}px sans-serif`; g.textAlign = 'left'; g.textBaseline = 'middle';
+    g.fillText('押すゾーン', X(r.x + 2.5), Y((zLo + zHi) / 2)); g.fillText('打つ所', X(r.x + 2.5), Y((IN_Z + r.zEnd) / 2));
+    if (!f) return;
+    g.strokeStyle = 'rgba(255,143,143,.7)'; g.lineWidth = 2; g.beginPath();
+    trail.forEach((t, i) => i ? g.lineTo(X(t.d[0]), Y(t.d[1])) : g.moveTo(X(t.d[0]), Y(t.d[1]))); g.stroke();
+    g.strokeStyle = 'rgba(255,255,255,.5)'; g.setLineDash([4, 4]); g.beginPath();
+    trail.forEach((t, i) => i ? g.lineTo(X(t.b[0]), Y(t.b[1])) : g.moveTo(X(t.b[0]), Y(t.b[1]))); g.stroke(); g.setLineDash([]);
+    const rr = Math.max(5, s * 0.45);
+    const dot = (p, c, k) => { g.fillStyle = c; g.beginPath(); g.arc(X(p[0]), Y(p[1]), k, 0, Math.PI * 2); g.fill(); };
+    dot(f.k, '#f0b52a', rr); dot(f.d, '#e2474b', rr); dot(f.b, '#ffffff', rr * 0.55); dot(f.me, '#ffd23f', rr * 1.1);
+    // markers appear once that moment has been reached in the replay
+    if (r.press !== null && f.t >= r.press) {
+      const x = X(r.x), y = Y(r.pressZ), k = 7; g.strokeStyle = '#ffd23f'; g.lineWidth = 3;
+      g.beginPath(); g.moveTo(x - k, y - k); g.lineTo(x + k, y + k); g.moveTo(x + k, y - k); g.lineTo(x - k, y + k); g.stroke();
+    }
+    if (r.kickZ !== undefined && f.t >= r.plan.tk) {
+      g.fillStyle = r.outcome === 'goal' ? '#5ee08a' : r.outcome === 'early' ? '#ffd23f' : '#ff7a6e';
+      g.font = `800 ${Math.max(14, Math.round(s * 1.4))}px sans-serif`; g.textAlign = 'center'; g.fillText('★', X(r.x), Y(r.kickZ));
+    }
+  }
+  // the stride / ball gauge: you (left), your next steps, and how far the ball is ahead
+  const gaugeOn = () => drill === 'shoot' && rep && rep.kind === 'shoot' && rep.phase === 'run' && LEVELS_S[level].gauge;
+  const gaugeKey = () => [Math.round((ball.position.z - me.pos.z) * 20), rep.lastStep, !!rep.plan].join(',');
+  function drawGauge(g, x0, y0, W, H) {
+    const r = rep, gap = ball.position.z - me.pos.z, sc = (W - 70) / 3.2, px = d => x0 + 40 + d * sc;
+    g.save();
+    g.fillStyle = 'rgba(8,22,15,.8)'; g.strokeStyle = '#3c6b52'; g.lineWidth = 2; g.beginPath();
+    g.roundRect ? g.roundRect(x0, y0, W, H, 12) : g.rect(x0, y0, W, H); g.fill(); g.stroke();
+    const yb = y0 + H * 0.66;
+    g.fillStyle = 'rgba(94,224,138,.25)'; g.fillRect(px(0.2), y0 + 8, (REACH - 0.2) * sc, H - 16); // kicking range
+    g.strokeStyle = 'rgba(242,247,239,.35)'; g.beginPath(); g.moveTo(x0 + 10, yb + 10); g.lineTo(x0 + W - 10, yb + 10); g.stroke();
+    // you, and which foot is down (R = kicking foot)
+    const right = r.lastStep >= 0 && r.lastStep % 2 === 0;
+    g.fillStyle = '#ffd23f'; g.beginPath(); g.arc(x0 + 22, yb - 6, H * 0.16, 0, Math.PI * 2); g.fill();
+    g.font = `800 ${Math.round(H * 0.2)}px sans-serif`; g.textAlign = 'center'; g.textBaseline = 'middle';
+    g.fillStyle = '#1b1600'; g.fillText(right ? '右' : '左', x0 + 22, yb - 6);
+    // upcoming footfalls
+    const stride = r.s.v / r.s.f;
+    for (let i = 1; i <= 4; i++) { const n = r.lastStep + i, d = stride * i - (r.t - Math.max(0, r.lastStep) / r.s.f) * r.s.v;
+      if (d > 3.2 || d < 0) continue; g.fillStyle = n % 2 === 0 ? 'rgba(255,210,63,.75)' : 'rgba(185,205,191,.5)';
+      g.fillRect(px(d) - 3, yb + 4, 6, 12); }
+    // the ball
+    g.fillStyle = '#fff'; g.beginPath(); g.arc(px(Math.min(3.2, gap)), yb, H * 0.11, 0, Math.PI * 2); g.fill();
+    g.fillStyle = '#b9cdbf'; g.font = `500 ${Math.round(H * 0.17)}px sans-serif`; g.textAlign = 'left';
+    g.fillText(`ボールまで ${gap.toFixed(1)}m`, x0 + 46, y0 + H * 0.2);
+    if (r.plan) { g.fillStyle = '#ffd23f'; g.textAlign = 'right'; g.fillText('シュート準備中', x0 + W - 10, y0 + H * 0.2); }
+    g.restore();
+  }
+  const gaugeCtx = $('gauge').getContext('2d');
+  function updateShootUI() {
+    const play = drill === 'shoot' && screenState() === 'play' && rep && rep.kind === 'shoot';
+    $('shootBtn').hidden = !play || vr;
+    $('shootBtn').classList.toggle('done', !!(play && (rep.plan || rep.phase !== 'run')));
+    const gOn = play && !vr && gaugeOn();
+    $('gauge').hidden = !gOn;
+    if (gOn) { gaugeCtx.clearRect(0, 0, 600, 192); drawGauge(gaugeCtx, 0, 0, 600, 192); }
+  }
+  $('shootBtn').addEventListener('pointerdown', e => { e.preventDefault(); shootPress('ボタン'); });
+  const DRILL_NAME = { cut: 'ワンサイドカット', through: 'スルーパスの受け', dribble: '1対1の仕掛け', shoot: '侵入シュート' };
+
   // ---------- drill picker ----------
   const TASK = {
     cut: '<b>ワンサイドカット</b>　首を振って、危ない受け手へのパスコースを切りながら寄せよう',
     through: '<b>スルーパスの受け</b>　パスが来る前に後ろを見て、プレスの逆へファーストタッチ',
     dribble: '<b>1対1の仕掛け</b>　わざを選んで、相手との距離を見て「左へ／右へ」で仕掛けよう',
+    shoot: '<b>侵入シュート</b>　エリアに入ってすぐ打てるように、早めに「シュート！」',
   };
   function setDrill(d) {
     drill = d; others = CAST[d];
     document.querySelectorAll('[data-drill]').forEach(x => x.classList.toggle('sel', x.dataset.drill === d));
     $('introCut').hidden = d !== 'cut'; $('introThrough').hidden = d !== 'through'; $('introDribble').hidden = d !== 'dribble';
     $('dribbleUI').hidden = d !== 'dribble'; document.body.classList.toggle('drib', d === 'dribble'); $('dist').hidden = true; bandD.visible = false;
+    $('introShoot').hidden = d !== 'shoot'; if (d !== 'shoot') band.visible = bandLabel.visible = false;
     $('task').innerHTML = TASK[d];
     ALL.forEach(p => { p.g.visible = CAST[d].includes(p); });
     $('calls').hidden = !(callsWanted && d === 'cut');
@@ -1377,6 +1706,7 @@ body.vr #joyBase, body.vr #joyKnob, body.vr #dribbleUI, body.vr #dist { display:
     const frames = rep.rec, f = frames[k], trail = frames.slice(0, k + 1);
     if (rep.kind === 'through') drawTopT(g, W, H, f, trail, k === frames.length - 1);
     else if (rep.kind === 'dribble') drawTopD(g, W, H, f, trail);
+    else if (rep.kind === 'shoot') drawTopS(g, W, H, f, trail);
     else drawTop(g, W, H, f, { x0: -14, x1: 14, z0: -10, z1: 14 }, trail);
   }
 
@@ -1409,7 +1739,7 @@ body.vr #joyBase, body.vr #joyKnob, body.vr #dribbleUI, body.vr #dist { display:
     dot(f.h, '#e2474b', r); dot(f.L, '#e2474b', r); dot(f.R, '#e2474b', r);
     dot(f.m, '#3d8bff', r); dot(f.b, '#ffffff', r * 0.55); dot(f.me, '#ffd23f', r * 1.1);
   }
-  function snapshot() { return drill === 'through' ? snapshotT() : drill === 'dribble' ? snapshotD() : snapshotC(); }
+  function snapshot() { return drill === 'through' ? snapshotT() : drill === 'dribble' ? snapshotD() : drill === 'shoot' ? snapshotS() : snapshotC(); }
   function snapshotC() {
     return { me: [me.pos.x, me.pos.z], yaw: cameraYaw(), h: [holder.pos.x, holder.pos.z], hy: holder.facing + holder.headYaw,
       L: [recv.L.pos.x, recv.L.pos.z], R: [recv.R.pos.x, recv.R.pos.z], m: [mate.pos.x, mate.pos.z], b: [ball.position.x, ball.position.z] };
@@ -1423,6 +1753,8 @@ body.vr #joyBase, body.vr #joyKnob, body.vr #dribbleUI, body.vr #dist { display:
       ? '体ごと回って見回す ・ 左でスティック移動 ・ 右ドラッグで向きの微調整'
       : '左でスティック移動 ・ 右をドラッグで見回す') + (drill === 'through' ? ' ・ 届いた瞬間のスティックの向きがファーストタッチ' : '');
     if (drill === 'dribble') $('hint').textContent = m === 'gyro' ? '体ごと回って見回す' : '右をドラッグで見回す';
+    if (drill === 'shoot') $('hint').textContent = (m === 'gyro' ? '体ごと回って見回す' : '右をドラッグで見回す') + ' ・ 前に進むのは自動 ・ 右下の「シュート！」（スペースキーでも）';
+    startAudio();
     try { navigator.wakeLock && navigator.wakeLock.request('screen').catch(() => {}); } catch (_) {}
     if (!rec) startVoice();
     newRep();
@@ -1451,7 +1783,7 @@ body.vr #joyBase, body.vr #joyKnob, body.vr #dribbleUI, body.vr #dist { display:
   $('startVR').addEventListener('click', async () => {
     note.textContent = '';
     if (!(await enableGyro())) { note.textContent = NO_GYRO; return; }
-    mode = 'gyro'; enterVR();
+    mode = 'gyro'; enterVR(); startAudio();
     if (!rec) startVoice(); // the menu stays up: say 「スタート」 or press the goggles' button once they're on
   });
   $('vrToggle').addEventListener('click', async () => {
@@ -1464,6 +1796,11 @@ body.vr #joyBase, body.vr #joyKnob, body.vr #dribbleUI, body.vr #dist { display:
 
   // ---------- movement ----------
   function updateMe(dt) {
+    if (drill === 'shoot') { // the drill moves you; your steps bob the camera a little
+      me.wish = null;
+      camera.position.set(me.pos.x, EYE + (rep.kind === 'shoot' ? shootBob() : 0), me.pos.z);
+      return;
+    }
     let ix = joy.x, iy = joy.y;
     if (keys.KeyA) ix -= 1; if (keys.KeyD) ix += 1; if (keys.KeyW) iy -= 1; if (keys.KeyS) iy += 1;
     const pad = readPad(dt);
@@ -1539,6 +1876,7 @@ body.vr #joyBase, body.vr #joyKnob, body.vr #dribbleUI, body.vr #dist { display:
   function vrDown(e) {
     vrTouch.ids.add(e.pointerId);
     if (vrTouch.ids.size === 1) { vrTouch.downAt = performance.now(); vrTouch.multi = false; } else vrTouch.multi = true;
+    if (vrTouch.ids.size === 1 && drill === 'shoot' && screenState() === 'play') shootPress('ゴーグル'); // on press, not release: timing matters
   }
   // a Bluetooth page-turner (presentation clicker) or keyboard works like the goggles' button
   const CLICK_KEYS = ['Space', 'Enter', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'PageUp', 'PageDown'];
@@ -1618,7 +1956,7 @@ body.vr #joyBase, body.vr #joyKnob, body.vr #dribbleUI, body.vr #dist { display:
     const st = screenState(), portrait = innerHeight > innerWidth;
     const bannerOn = !$('banner').hidden, heardOn = !$('heard').hidden;
     const meter = st === 'play' && vrCfg.step ? Math.min(10, Math.round(stepE / STEP_ON * 5)) : -1;
-    const key = [st, portrait, drill, level, vrCfg.ipd, vrCfg.vshift, vrCfg.step, meter, motionSeen, $('micText').textContent, bannerOn && $('banner').textContent,
+    const key = [st, portrait, drill, level, st === 'play' && gaugeOn() && gaugeKey(), vrCfg.ipd, vrCfg.vshift, vrCfg.step, meter, motionSeen, $('micText').textContent, bannerOn && $('banner').textContent,
       heardOn && $('heard').textContent, st === 'result' && Math.floor((now - resultAt) / 100)].join('|');
     if (key === hudKey) return;
     hudKey = key;
@@ -1627,10 +1965,10 @@ body.vr #joyBase, body.vr #joyKnob, body.vr #dribbleUI, body.vr #dist { display:
     if (portrait) { panelBg(112, 220, 800, 200); txt('横向きにしてね', 512, 320, 64, Y, 'center'); }
     else if (st === 'menu') {
       panelBg(40, 30, 944, 580);
-      txt({ through: 'スルーパスの受け', dribble: '1対1の仕掛け', cut: 'ワンサイドカット' }[drill], 512, 95, 60, W, 'center');
+      txt(DRILL_NAME[drill], 512, 95, 60, W, 'center');
       txt(`レベル ${level}`, 90, 180, 46, Y); wrapTxt(levels()[level].note, 300, 180, 640, 32, D, 1);
       const rows = [['「スタート」', 'はじめる（ボタンでもOK）'], ['「レベル1」〜「レベル3」', 'レベルをかえる'],
-        ['「しかけ」など', 'ドリルをかえる（しゅび・こうげき・しかけ）'],
+        ['「しかけ」など', 'ドリルをかえる（しゅび・こうげき・しかけ・シュート）'],
         drill === 'dribble' ? ['「シザース」など', `わざ：いま ${curMove().name}`] : ['「正面」', '向きをもどす'], ['「ゴーグル終了」', 'ふつうの画面へ']];
       rows.forEach(([say, what], i) => { txt(say, 90, 250 + i * 56, 36, Y); wrapTxt(what, 90 + Math.min(560, hg.measureText(say).width + 30), 250 + i * 56, 560, 30, W, 1); });
       wrapTxt(`二重に見えたら「ひろく」「せまく」「うえ」「した」　いま ${vrCfg.ipd}mm / ${vrCfg.vshift}mm`, 90, 538, 860, 28, Y, 1);
@@ -1655,6 +1993,7 @@ body.vr #joyBase, body.vr #joyKnob, body.vr #dribbleUI, body.vr #dist { display:
         hg.fillStyle = meter >= 5 ? '#5ee08a' : '#b9cdbf'; hg.fillRect(362, 610, 30 * meter, 20);
         hg.fillStyle = '#ffd23f'; hg.fillRect(511, 604, 3, 32);
       }
+      if (gaugeOn()) drawGauge(hg, 362, 400, 300, 96);
       if (bannerOn) { hg.shadowColor = 'rgba(0,0,0,.7)'; hg.shadowBlur = 16; txt($('banner').textContent, 512, 170, 80, W, 'center'); hg.shadowBlur = 0; }
       if (heardOn) {
         hg.font = `800 34px ${FONT}`; const t = $('heard').textContent, w = hg.measureText(t).width + 48;
@@ -1694,12 +2033,13 @@ body.vr #joyBase, body.vr #joyKnob, body.vr #dribbleUI, body.vr #dist { display:
     applyLook();
     updateMe(dt);
     if (bannerT > 0) { bannerT -= dt; if (bannerT <= 0) $('banner').hidden = true; }
+    updateShootUI();
     renderView(now);
     requestAnimationFrame(frame);
   }
   requestAnimationFrame(frame);
 
   // hook for automated checks
-  window.__drill = { goD, dfD, coverD, setMoveD, MOVES_D, zoneD, SITS_D, SPEEDS_D, LEVELS_D, me, rep: () => rep, makeCall, setDrill, setLevel, passer, defender, ball, cameraYaw, setYaw: y => { yawOffset = y; }, keys, onVoice, enterVR, exitVR, primary, isVR: () => vr, onMotion, vrCfg };
+  window.__drill = { goD, dfD, coverD, setMoveD, MOVES_D, zoneD, SITS_D, SPEEDS_D, LEVELS_D, me, rep: () => rep, makeCall, setDrill, setLevel, passer, defender, ball, cameraYaw, setYaw: y => { yawOffset = y; }, keys, onVoice, enterVR, exitVR, primary, isVR: () => vr, onMotion, vrCfg, shootPress, kickPlan };
 })();
 </script>
